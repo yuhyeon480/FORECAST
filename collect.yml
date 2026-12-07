@@ -1,0 +1,67 @@
+name: 태풍 예측 자료 수집
+
+on:
+  schedule:
+    # 하루 4번 (UTC 02:23, 08:23, 14:23, 20:23 = 한국시간 11:23, 17:23, 23:23, 05:23)
+    - cron: "23 2,8,14,20 * * *"
+  workflow_dispatch:
+    inputs:
+      refresh:
+        description: "끝난 태풍까지 전부 다시 내려받기"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "collector/**"
+      - ".github/workflows/collect.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect-typhoon-data
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: 자료 수집
+        env:
+          REFRESH: ${{ inputs.refresh }}
+        run: |
+          EXTRA=""
+          if [ "${REFRESH:-false}" = "true" ]; then EXTRA="--refresh"; fi
+
+          # 2026년은 항상, 해가 바뀌면 그 해도 함께 수집
+          THIS_YEAR=$(date -u +%Y)
+          YEARS="2026"
+          if [ "$THIS_YEAR" != "2026" ]; then YEARS="2026 $THIS_YEAR"; fi
+
+          for Y in $YEARS; do
+            set +e
+            python3 collector/collect_typhoon_data.py --year "$Y" --out "data/$Y" --split $EXTRA
+            CODE=$?
+            set -e
+            if [ "$CODE" -eq 2 ]; then
+              echo "$Y: 아직 태풍 자료 없음"
+            elif [ "$CODE" -ne 0 ]; then
+              exit "$CODE"
+            fi
+          done
+
+      - name: 변경분 커밋
+        run: |
+          git config user.name "typhoon-collector"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "변경 없음"
+          else
+            git commit -m "data: $(date -u +%Y-%m-%dT%H:%MZ) 자동 수집"
+            git push
+          fi

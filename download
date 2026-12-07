@@ -1,0 +1,5 @@
+# 내려받은 원본 .dat 파일은 저장소에 올리지 않습니다 (용량이 큼)
+data/**/raw/
+typhoon_data/
+__pycache__/
+*.pyc
